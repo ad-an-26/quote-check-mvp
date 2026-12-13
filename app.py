@@ -135,3 +135,6 @@ with tab_eval:
         st.dataframe(rows, hide_index=True)
         if not KEY:
             st.warning("Demo mode uses simple rules, so this number does not describe the real tool.")
+        elif (rows["by"] == "stub").any():
+            st.warning(f'The model call failed for {(rows["by"] == "stub").sum()} scenarios, so simple rules '
+                       "were used for them. These numbers do not describe the real tool.")

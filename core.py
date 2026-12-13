@@ -203,6 +203,9 @@ EVAL_SET = [
 def run_eval(api_key=None):
     rows = []
     for text, exp in EVAL_SET:
-        got = route(text, False, api_key)["tool"]
-        rows.append({"scenario": text, "expected": exp, "chosen": got, "match": got == exp})
+        r = route(text, False, api_key)
+        got = r["tool"]
+        # "by" shows who chose: rule (safety words), llm, or stub (no key, or the model call failed).
+        rows.append({"scenario": text, "expected": exp, "chosen": got, "match": got == exp,
+                     "by": r.get("mode", "rule")})
     return rows
