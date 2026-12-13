@@ -32,6 +32,7 @@ Tools:
 - scope: the customer describes a job and wants to know what it involves or what to ask.
 - no_service: the job is simple and safe for the customer to do, or it can safely wait. Never use for gas, electrical wiring, leaks near power or anything risky.
 Return JSON: {"tool": "clarify|scope|no_service", "reason": "one short sentence", "confidence": 0 to 1}
+When the customer names a service they want a person to do, such as grooming or beauty at home or cooking, that is scope, not no_service, even if some people could do it themselves. Use no_service only for a minor task, or when the customer's words show they can handle it or it can wait.
 Prefer scope when unsure. Do not push a service the customer may not need."""
 
 SCOPE_PROMPT = """A customer in India describes a home job. Do not quote prices or market rates.
@@ -130,20 +131,26 @@ BASES = ["Don't know", "Total for the whole job", "Per hour", "Per sq ft", "Per 
 def compare(app_price, other_price, app_dims, other_dims, app_hours=None, other_hours=None,
             app_basis="Don't know", other_basis="Don't know"):
     """Like for like comparison. Everything here is plain arithmetic and rules."""
-    rows, known_extra, unknown_extra, app_unknown = [], 0, [], []
+    rows, known_extra, other_unknown, app_unknown, open_dims = [], 0, [], [], []
     for d in DIMENSIONS:
         a, o = app_dims.get(d, "Don't know"), other_dims.get(d, "Don't know")
         rows.append({"Dimension": d, "App": a, "Other quote": o})
         if a == "Yes" and o == "No":
             known_extra += 1
-        elif a == "Yes" and o == "Don't know":
-            unknown_extra.append(d)
+        if a != "No" and o == "Don't know":
+            other_unknown.append(d)
         if a == "Don't know":
             app_unknown.append(d)
+        # Still open: the app might include this and the other quote might not.
+        if a != "No" and o != "Yes" and "Don't know" in (a, o):
+            open_dims.append(d)
     out = {"rows": rows, "questions": []}
-    for d in unknown_extra:
-        out["questions"].append(f"Ask the other provider: is '{d.lower()}' part of your price?")
+    for d in other_unknown:
+        who = "both providers" if d in app_unknown else "the other provider"
+        out["questions"].append(f"Ask {who}: is '{d.lower()}' part of your price?")
     for d in app_unknown:
+        if d in other_unknown:
+            continue
         out["questions"].append(f"Check the app listing: is '{d.lower()}' included?")
     if not other_price or other_price <= 0 or not app_price or app_price <= 0:
         out.update(code="cannot_tell", gap_pct=None, verdict="Add both prices to compare.")
@@ -168,8 +175,8 @@ def compare(app_price, other_price, app_dims, other_dims, app_hours=None, other_
         out.update(code="close", verdict="The prices are close. The small gap is unlikely to decide it. Choose on trust, timing and convenience.")
     elif known_extra >= 2 or (known_extra == 1 and gap <= 30):
         out.update(code="partly_explained", verdict=f"The app is about {gap:.0f}% higher. Part of that gap is explained by what you said the app includes and the other quote does not. Decide if you value those extras for this job.")
-    elif unknown_extra:
-        out.update(code="confirm", verdict=f"The app is about {gap:.0f}% higher. You can't tell yet if the gap is real, because you don't know what the other quote includes. Ask the questions below before deciding.")
+    elif open_dims:
+        out.update(code="confirm", verdict=f"The app is about {gap:.0f}% higher. You can't tell yet if the gap is real, because you don't know everything each price includes. Check the points below before deciding.")
     else:
         out.update(code="unexplained", verdict=f"The app is about {gap:.0f}% higher and nothing you entered explains it. The other quote may be the better choice for this job. Ask each provider for an itemised scope to be sure.")
     return out
